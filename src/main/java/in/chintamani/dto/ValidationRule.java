@@ -1,25 +1,42 @@
 package in.chintamani.dto;
 
 /**
- * Catalogue of billing validation rules (requirements section 7). Each rule's id, scope, severity and
- * wording are defined here only. Whether a failed rule blocks the sheet or invalidates a bill follows
- * from scope and severity, so it is derived rather than stored.
+ * Catalogue of billing validation rules (requirements section 7). Each rule's id, scope and severity
+ * are defined here only; its wording lives in messages.properties under "validation.<id>". Whether a
+ * failed rule blocks the sheet or invalidates a bill follows from scope and severity, so it is derived
+ * rather than stored.
  */
 public enum ValidationRule {
 
     // 7.1 Structure rules (S-01, the file check, is enforced at upload by BillingUploadService)
-    S_02("S-02", Scope.SHEET, Severity.ERROR,
-            "The sheet '%s' is empty or could not be found."),
-    S_03("S-03", Scope.SHEET, Severity.ERROR,
-            "Cell %s must say '%s' but it contains %s."),
-    S_04("S-04", Scope.SHEET, Severity.ERROR,
-            "Cell %s must contain the %s as a date (for example 15-07-2026). Found: %s."),
-    S_05("S-05", Scope.SHEET, Severity.ERROR,
-            "Billing Start Date (%s) is after Billing End Date (%s)."),
-    S_06("S-06", Scope.SHEET, Severity.ERROR,
-            "The column '%s' %s."),
-    S_07("S-07", Scope.SHEET, Severity.ERROR,
-            "No billing rows were found. Line items must start on row 7, directly below the column headings.");
+    S_02("S-02", Scope.SHEET, Severity.ERROR),
+    S_03("S-03", Scope.SHEET, Severity.ERROR),
+    S_04("S-04", Scope.SHEET, Severity.ERROR),
+    S_05("S-05", Scope.SHEET, Severity.ERROR),
+    S_06("S-06", Scope.SHEET, Severity.ERROR),
+    S_07("S-07", Scope.SHEET, Severity.ERROR),
+
+    // 7.2 Line item rules
+    L_01("L-01", Scope.ROW, Severity.ERROR),
+    L_02("L-02", Scope.ROW, Severity.ERROR),
+    L_03("L-03", Scope.ROW, Severity.WARNING),
+    L_04("L-04", Scope.ROW, Severity.ERROR),
+    L_05("L-05", Scope.ROW, Severity.WARNING),
+    L_06("L-06", Scope.ROW, Severity.ERROR),
+    L_07("L-07", Scope.ROW, Severity.ERROR),
+    L_08("L-08", Scope.ROW, Severity.ERROR),
+    L_09("L-09", Scope.ROW, Severity.ERROR),
+    L_10("L-10", Scope.ROW, Severity.ERROR),
+    L_11("L-11", Scope.ROW, Severity.ERROR),
+    L_12("L-12", Scope.ROW, Severity.ERROR),
+
+    // 7.3 Bill rules
+    B_01("B-01", Scope.BILL, Severity.WARNING),
+    B_02("B-02", Scope.BILL, Severity.ERROR),
+    B_03("B-03", Scope.BILL, Severity.ERROR),
+    B_04("B-04", Scope.BILL, Severity.WARNING),
+    B_05("B-05", Scope.BILL, Severity.ERROR),
+    B_06("B-06", Scope.BILL, Severity.WARNING);
 
     /** What the rule looks at. */
     public enum Scope { SHEET, ROW, BILL }
@@ -29,13 +46,11 @@ public enum ValidationRule {
     private final String id;
     private final Scope scope;
     private final Severity severity;
-    private final String messageTemplate;
 
-    ValidationRule(String id, Scope scope, Severity severity, String messageTemplate) {
+    ValidationRule(String id, Scope scope, Severity severity) {
         this.id = id;
         this.scope = scope;
         this.severity = severity;
-        this.messageTemplate = messageTemplate;
     }
 
     public String id() {
@@ -60,7 +75,8 @@ public enum ValidationRule {
         return severity == Severity.ERROR && (scope == Scope.ROW || scope == Scope.BILL);
     }
 
-    public String message(Object... args) {
-        return messageTemplate.formatted(args);
+    /** Key in messages.properties. A rule with several wordings adds a variant, e.g. "validation.S-06.missing". */
+    public String messageKey(String variant) {
+        return "validation." + id + (variant == null ? "" : "." + variant);
     }
 }

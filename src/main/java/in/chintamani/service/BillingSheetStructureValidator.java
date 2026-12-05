@@ -6,6 +6,7 @@ import in.chintamani.dto.RawBillingSheet;
 import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationResult;
 import in.chintamani.dto.ValidationRule;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -29,11 +30,17 @@ public class BillingSheetStructureValidator {
     private static final int HEADER_ROW = 6;
     private static final int FIRST_DATA_ROW = 7;
 
+    private final MessageSource messages;
+
+    public BillingSheetStructureValidator(MessageSource messages) {
+        this.messages = messages;
+    }
+
     public ValidationResult validate(RawBillingSheet sheet) {
         List<ValidationIssue> issues = new ArrayList<>();
 
         if (sheet.empty()) {  // S-02: nothing else would add information
-            issues.add(ValidationIssue.at(ValidationRule.S_02, null, null, sheet.sheetName()));
+            issues.add(issue(ValidationRule.S_02, null, null, null, sheet.sheetName()));
             return new ValidationResult(issues);
         }
 
@@ -43,21 +50,22 @@ public class BillingSheetStructureValidator {
         Optional<LocalDate> start = checkDate(issues, sheet.startDate(), 2, START_LABEL);
         Optional<LocalDate> end = checkDate(issues, sheet.endDate(), 4, END_LABEL);
         if (start.isPresent() && end.isPresent() && start.get().isAfter(end.get())) {  // S-05
-            issues.add(ValidationIssue.at(ValidationRule.S_05, 2, "A",
+            issues.add(issue(ValidationRule.S_05, null, 2, "A",
                     start.get().format(DISPLAY_DATE), end.get().format(DISPLAY_DATE)));
         }
 
         boolean headersOk = checkHeaders(issues, sheet.headers());
         if (headersOk && sheet.rows().isEmpty()) {  // S-07
-            issues.add(ValidationIssue.at(ValidationRule.S_07, FIRST_DATA_ROW, null));
+            issues.add(issue(ValidationRule.S_07, null, FIRST_DATA_ROW, null));
         }
         return new ValidationResult(issues);
     }
 
     /** S-03: the label in column A must match, ignoring case and extra spaces. */
     private void checkLabel(List<ValidationIssue> issues, CellValue cell, int row, String expected) {
-        if (!BillingColumn.normalize(expected).equals(BillingColumn.normalize(cell.text()))) {
-            issues.add(ValidationIssue.at(ValidationRule.S_03, row, "A", "A" + row, expected, describe(cell)));
+        if (!BillingColumn.normalize(expected).equals(BillingColumn.normalize(cell.asText()))) {
+            issues.add(issue(ValidationRule.S_03, cell.isBlank() ? "empty" : null, row, "A",
+                    "A" + row, expected, cell.asText()));
         }
     }
 
@@ -65,7 +73,8 @@ public class BillingSheetStructureValidator {
     private Optional<LocalDate> checkDate(List<ValidationIssue> issues, CellValue cell, int row, String label) {
         Optional<LocalDate> date = cell.asDate();
         if (date.isEmpty()) {
-            issues.add(ValidationIssue.at(ValidationRule.S_04, row, "A", "A" + row, label, describe(cell)));
+            issues.add(issue(ValidationRule.S_04, cell.isBlank() ? "empty" : null, row, "A",
+                    "A" + row, label, cell.asText()));
         }
         return date;
     }
@@ -77,26 +86,22 @@ public class BillingSheetStructureValidator {
             List<String> letters = new ArrayList<>();
             for (int i = 0; i < headers.size(); i++) {
                 if (column.matches(headers.get(i).text())) {
-                    letters.add(String.valueOf((char) ('A' + i)));
+                    letters.add(RawBillingSheet.letter(i));
                 }
             }
-            if (letters.size() != 1) {
+            if (letters.size() == 0) {
                 ok = false;
-                String problem = letters.isEmpty()
-                        ? "is missing"
-                        : "appears more than once (columns " + String.join(", ", letters) + ")";
-                issues.add(ValidationIssue.at(ValidationRule.S_06, HEADER_ROW, null, column.header(), problem));
+                issues.add(issue(ValidationRule.S_06, "missing", HEADER_ROW, null, column.header()));
+            } else if (letters.size() > 1) {
+                ok = false;
+                issues.add(issue(ValidationRule.S_06, "duplicate", HEADER_ROW, null,
+                        column.header(), String.join(", ", letters)));
             }
         }
         return ok;
     }
 
-    private String describe(CellValue cell) {
-        return switch (cell.type()) {
-            case BLANK -> "nothing";
-            case TEXT, ERROR -> "'" + cell.text() + "'";
-            case NUMBER -> "'" + cell.number().toPlainString() + "'";
-            case DATE -> "'" + cell.date().format(DISPLAY_DATE) + "'";
-        };
+    private ValidationIssue issue(ValidationRule rule, String variant, Integer row, String column, Object... args) {
+        return ValidationIssue.of(messages, rule, variant, row, column, null, args);
     }
 }

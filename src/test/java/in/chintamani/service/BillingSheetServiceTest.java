@@ -1,5 +1,6 @@
 package in.chintamani.service;
 
+import in.chintamani.TestMessages;
 import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import in.chintamani.dto.ValidationIssue;
@@ -23,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BillingSheetServiceTest {
 
     private final BillingSheetService service =
-            new BillingSheetService(new BillingSheetReader(), new BillingSheetStructureValidator());
+            new BillingSheetService(new BillingSheetReader(), new BillingSheetStructureValidator(TestMessages.source()));
 
     private static final String SHEET = "Jul 15-30";
 

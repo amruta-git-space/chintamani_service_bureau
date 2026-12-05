@@ -5,6 +5,8 @@ import org.apache.poi.EncryptedDocumentException;
 import org.apache.poi.ss.usermodel.SheetVisibility;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -19,19 +21,25 @@ public class BillingUploadService {
 
     static final long MAX_FILE_SIZE_BYTES = 5L * 1024 * 1024;
 
+    private final MessageSource messages;
+
+    public BillingUploadService(MessageSource messages) {
+        this.messages = messages;
+    }
+
     public UploadedBillingWorkbook readWorkbook(MultipartFile file) {
         if (file == null || isBlank(file.getOriginalFilename())) {
-            throw new InvalidBillingWorkbookException("Please choose an Excel file before clicking Upload.");
+            throw invalid("upload.error.noFile");
         }
         if (file.isEmpty()) {
-            throw new InvalidBillingWorkbookException("The file you chose is empty. Please choose the correct file.");
+            throw invalid("upload.error.empty");
         }
 
         String fileName = stripPath(file.getOriginalFilename());
         validateExtension(fileName);
 
         if (file.getSize() > MAX_FILE_SIZE_BYTES) {
-            throw new InvalidBillingWorkbookException("This file is larger than 5 MB. Please upload a smaller file.");
+            throw invalid("upload.error.tooLarge");
         }
 
         byte[] content = readBytes(file);
@@ -44,17 +52,17 @@ public class BillingUploadService {
             return;
         }
         int dot = fileName.lastIndexOf('.');
-        String chosen = dot >= 0 && dot < fileName.length() - 1
-                ? " You chose a " + fileName.substring(dot) + " file."
-                : "";
-        throw new InvalidBillingWorkbookException("Only Excel files (.xlsx or .xls) can be uploaded." + chosen);
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            throw invalid("upload.error.wrongType.chosen", fileName.substring(dot));
+        }
+        throw invalid("upload.error.wrongType");
     }
 
     private byte[] readBytes(MultipartFile file) {
         try {
             return file.getBytes();
         } catch (IOException e) {
-            throw new InvalidBillingWorkbookException("This file could not be read. Please try uploading it again.");
+            throw invalid("upload.error.notReadable");
         }
     }
 
@@ -67,18 +75,19 @@ public class BillingUploadService {
                 }
             }
         } catch (EncryptedDocumentException e) {
-            throw new InvalidBillingWorkbookException("This file is password-protected. "
-                    + "Please remove the password in Excel and upload it again.");
+            throw invalid("upload.error.password");
         } catch (IOException | RuntimeException e) {
-            throw new InvalidBillingWorkbookException(
-                    "This file could not be opened as an Excel workbook. Please check the file and try again.");
+            throw invalid("upload.error.notExcel");
         }
 
         if (names.isEmpty()) {
-            throw new InvalidBillingWorkbookException("This workbook has no visible sheets. "
-                    + "Please unhide the billing sheet in Excel and upload again.");
+            throw invalid("upload.error.noSheets");
         }
         return names;
+    }
+
+    private InvalidBillingWorkbookException invalid(String messageKey, Object... args) {
+        return new InvalidBillingWorkbookException(messages.getMessage(messageKey, args, LocaleContextHolder.getLocale()));
     }
 
     private String stripPath(String name) {

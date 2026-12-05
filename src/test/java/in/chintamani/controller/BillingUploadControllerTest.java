@@ -1,5 +1,6 @@
 package in.chintamani.controller;
 
+import in.chintamani.TestMessages;
 import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.CellValue;
 import in.chintamani.dto.RawBillingSheet;
@@ -181,7 +182,8 @@ class BillingUploadControllerTest {
 
     @Test
     void blockingErrorsAreListedAndNoBillDataIsShown() throws Exception {
-        ValidationIssue issue = ValidationIssue.at(ValidationRule.S_03, 1, "A", "A1", "Billing Start Date", "'Start Date'");
+        ValidationIssue issue = ValidationIssue.of(TestMessages.source(), ValidationRule.S_03, null, 1, "A", null,
+                "A1", "Billing Start Date", "Start Date");
         given(billingSheetService.check(workbook, "Jul 15-30"))
                 .willReturn(checkWith(new ValidationResult(List.of(issue))));
 

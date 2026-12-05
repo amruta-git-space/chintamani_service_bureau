@@ -1,5 +1,6 @@
 package in.chintamani.service;
 
+import in.chintamani.TestMessages;
 import in.chintamani.dto.BillingColumn;
 import in.chintamani.dto.CellValue;
 import in.chintamani.dto.RawBillingSheet;
@@ -19,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BillingSheetStructureValidatorTest {
 
-    private final BillingSheetStructureValidator validator = new BillingSheetStructureValidator();
+    private final BillingSheetStructureValidator validator = new BillingSheetStructureValidator(TestMessages.source());
 
     private static final CellValue START_LABEL = CellValue.text("Billing Start Date");
     private static final CellValue END_LABEL = CellValue.text("Billing End Date");
@@ -82,13 +83,13 @@ class BillingSheetStructureValidatorTest {
     }
 
     @Test
-    void s03MissingEndLabelSaysNothing() {
+    void s03MissingEndLabelSaysItIsEmpty() {
         RawBillingSheet sheet = sheet(START_LABEL, JUL_15, CellValue.blank(), JUL_30, validHeaders(), oneRow());
 
         ValidationResult result = validator.validate(sheet);
 
         assertThat(result.issues().get(0).location()).isEqualTo("Cell A3");
-        assertThat(result.issues().get(0).message()).endsWith("but it contains nothing.");
+        assertThat(result.issues().get(0).message()).endsWith("but it is empty.");
     }
 
     @Test

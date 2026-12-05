@@ -5,6 +5,8 @@ import in.chintamani.service.BillingSheetService;
 import in.chintamani.service.BillingUploadService;
 import in.chintamani.service.InvalidBillingWorkbookException;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,10 +30,14 @@ public class BillingUploadController {
     private final BillingUploadService billingUploadService;
     private final BillingSheetService billingSheetService;
 
+    private final MessageSource messages;
+
     public BillingUploadController(BillingUploadService billingUploadService,
-                                   BillingSheetService billingSheetService) {
+                                   BillingSheetService billingSheetService,
+                                   MessageSource messages) {
         this.billingUploadService = billingUploadService;
         this.billingSheetService = billingSheetService;
+        this.messages = messages;
     }
 
     @GetMapping("/upload")
@@ -73,7 +79,7 @@ public class BillingUploadController {
             return uploadExpired(redirectAttributes);
         }
         if (sheet == null || !workbook.sheetNames().contains(sheet)) {
-            model.addAttribute("error", "Please select a billing period.");
+            model.addAttribute("error", message("period.error.required"));
             model.addAttribute("fileName", workbook.fileName());
             model.addAttribute("sheetNames", workbook.sheetNames());
             return "billing-sheet-select";
@@ -99,7 +105,11 @@ public class BillingUploadController {
     }
 
     private String uploadExpired(RedirectAttributes redirectAttributes) {
-        redirectAttributes.addFlashAttribute("error", "Your upload has expired. Please upload the file again.");
+        redirectAttributes.addFlashAttribute("error", message("upload.error.expired"));
         return REDIRECT_UPLOAD;
+    }
+
+    private String message(String key) {
+        return messages.getMessage(key, null, LocaleContextHolder.getLocale());
     }
 }

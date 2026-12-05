@@ -28,4 +28,29 @@ public record RawBillingSheet(String sheetName, boolean empty,
         CellValue blank = CellValue.blank();
         return new RawBillingSheet(sheetName, true, blank, blank, blank, blank, List.of(), List.of());
     }
+
+    /** Excel column letter for a zero-based column index (0 = A). */
+    public static String letter(int index) {
+        return String.valueOf((char) ('A' + index));
+    }
+
+    /** Position of a column, found by its header text; -1 if the header is not on row 6. */
+    public int columnIndex(BillingColumn column) {
+        for (int i = 0; i < headers.size(); i++) {
+            if (column.matches(headers.get(i).text())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** The row's cell under the given column, or a blank cell if the column is not on the sheet. */
+    public CellValue cell(RawRow row, BillingColumn column) {
+        int index = columnIndex(column);
+        return index < 0 ? CellValue.blank() : row.cells().get(index);
+    }
+
+    public String columnLetter(BillingColumn column) {
+        return letter(columnIndex(column));
+    }
 }

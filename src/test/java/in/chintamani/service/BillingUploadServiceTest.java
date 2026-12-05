@@ -1,5 +1,6 @@
 package in.chintamani.service;
 
+import in.chintamani.TestMessages;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.poi.poifs.crypt.EncryptionInfo;
@@ -25,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class BillingUploadServiceTest {
 
-    private final BillingUploadService service = new BillingUploadService();
+    private final BillingUploadService service = new BillingUploadService(TestMessages.source());
 
     @Test
     void readsSheetNamesFromXlsx() throws IOException {
