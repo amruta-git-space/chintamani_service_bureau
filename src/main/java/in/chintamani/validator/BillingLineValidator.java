@@ -1,5 +1,6 @@
 package in.chintamani.validator;
 
+import in.chintamani.dto.BillLineItem;
 import in.chintamani.dto.BillingColumn;
 import in.chintamani.dto.CellValue;
 import in.chintamani.dto.RawBillingSheet;
@@ -11,7 +12,6 @@ import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -35,7 +35,6 @@ import java.util.regex.Pattern;
 @Component
 public class BillingLineValidator {
 
-    private static final Pattern REFERENCE = Pattern.compile("\\d{8}-\\d{4}");
     private static final Pattern PHONE = Pattern.compile("\\d{10}");
     private static final Set<String> SEND_BILL_VALUES = Set.of("yes", "no");
     private static final Set<String> SHIFT_VALUES = Set.of("day", "night", "24h");
@@ -162,8 +161,8 @@ public class BillingLineValidator {
         if (total.isEmpty()) {
             report(line, ValidationRule.L_10, "notNumber", BillingColumn.TOTAL_AMOUNT, cell.get().asText());
         } else if (day.isPresent() && rate.isPresent()) {
-            BigDecimal calculated = money(day.get().multiply(rate.get()));
-            if (money(total.get()).compareTo(calculated) != 0) {
+            BigDecimal calculated = BillLineItem.total(day.get(), rate.get());
+            if (BillLineItem.money(total.get()).compareTo(calculated) != 0) {
                 report(line, ValidationRule.L_10, "mismatch", BillingColumn.TOTAL_AMOUNT,
                         plain(total.get()), plain(calculated));
             }
@@ -189,10 +188,6 @@ public class BillingLineValidator {
         return Math.max(0, number.stripTrailingZeros().scale());
     }
 
-    private static BigDecimal money(BigDecimal amount) {
-        return amount.setScale(MAX_DECIMALS, RoundingMode.HALF_UP);
-    }
-
     private static String plain(BigDecimal number) {
         return number.stripTrailingZeros().toPlainString();
     }
@@ -215,8 +210,7 @@ public class BillingLineValidator {
 
         /** The row's Billing Reference if it is usable for grouping (passes L-04), otherwise null. */
         String billingReference() {
-            String text = cell(BillingColumn.BILLING_REFERENCE).asText();
-            return REFERENCE.matcher(text).matches() ? text : null;
+            return sheet.billingReference(row);
         }
     }
 

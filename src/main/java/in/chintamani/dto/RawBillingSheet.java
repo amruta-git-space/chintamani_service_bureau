@@ -53,4 +53,10 @@ public record RawBillingSheet(String sheetName, boolean empty,
     public String columnLetter(BillingColumn column) {
         return letter(columnIndex(column));
     }
+
+    /** The row's Billing Reference if it is usable for grouping (passes L-04), otherwise null. */
+    public String billingReference(RawRow row) {
+        String text = cell(row, BillingColumn.BILLING_REFERENCE).asText();
+        return text.matches("\\d{8}-\\d{4}") ? text : null;
+    }
 }
