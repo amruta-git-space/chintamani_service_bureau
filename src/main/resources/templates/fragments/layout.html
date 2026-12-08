@@ -12,11 +12,11 @@
     <a th:href="@{/}" class="app-title" th:text="#{app.name}">Chintamani Service Bureau</a>
 </header>
 
-<!-- current: 1 = Upload file, 2 = Choose billing period -->
+<!-- current: 1 = Upload file, 2 = Choose billing period, 3 = Review summary -->
 <ol class="steps" th:fragment="steps(current)">
     <li th:classappend="${current == 1} ? 'current'" th:text="#{steps.upload}">1. Upload file</li>
     <li th:classappend="${current == 2} ? 'current'" th:text="#{steps.period}">2. Choose billing period</li>
-    <li class="pending" th:text="#{steps.review}">3. Review summary</li>
+    <li th:classappend="${current == 3} ? 'current' : 'pending'" th:text="#{steps.review}">3. Review summary</li>
 </ol>
 
 </body>

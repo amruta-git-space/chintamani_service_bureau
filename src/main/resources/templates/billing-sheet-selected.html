@@ -3,11 +3,11 @@
 <head th:replace="~{fragments/layout :: head(#{selected.title})}"></head>
 <body>
 <header th:replace="~{fragments/layout :: header}"></header>
-<main>
-    <ol th:replace="~{fragments/layout :: steps(2)}"></ol>
+<main th:classappend="${check.blocked()} ? '' : 'wide'">
+    <ol th:replace="~{fragments/layout :: steps(${check.blocked()} ? 2 : 3)}"></ol>
     <div class="card">
         <h1 th:if="${check.blocked()}" th:text="#{selected.heading.blocked}">This sheet cannot be processed yet</h1>
-        <h1 th:unless="${check.blocked()}" th:text="#{selected.heading}">Billing period selected</h1>
+        <h1 th:unless="${check.blocked()}" th:text="#{selected.heading}">Billing summary</h1>
         <p><span th:text="#{common.file}">File:</span> <strong th:text="${fileName}">Bill.xlsx</strong></p>
         <p><span th:text="#{common.billingPeriod}">Billing Period:</span> <strong th:text="${sheetName}">Jul 15-30</strong></p>
 
@@ -27,26 +27,167 @@
                 </tr>
                 </tbody>
             </table>
-            <p class="actions">
-                <a th:href="@{/billing/sheets}" th:text="#{selected.blocked.link.otherSheet}">Choose another sheet</a>
-                &nbsp;&nbsp;
-                <a class="button" th:href="@{/billing/upload}" th:text="#{selected.blocked.button.otherFile}">Upload a different file</a>
-            </p>
         </div>
 
-        <div th:unless="${check.blocked()}">
-            <div class="success" role="status" th:text="#{selected.success}">The sheet layout is correct.</div>
-            <p><span th:text="#{selected.dates.label}">Billing dates:</span>
-                <strong th:text="${#temporals.format(check.startDate(), 'dd-MMM-yyyy')}">15-Jul-2026</strong>
-                <span th:text="#{selected.dates.to}">to</span>
-                <strong th:text="${#temporals.format(check.endDate(), 'dd-MMM-yyyy')}">30-Jul-2026</strong>
-            </p>
-            <p><span th:text="#{selected.lineItems.label}">Line items found:</span> <strong th:text="${check.lineItemCount()}">3</strong></p>
-            <p class="hint" th:text="#{selected.nextStep.hint}">Checking each bill and showing the billing summary comes in the next step.</p>
-            <p class="actions" style="text-align: left">
-                <a class="button" th:href="@{/billing/upload}" th:text="#{selected.button.startOver}">Start over</a>
-            </p>
-        </div>
+        <th:block th:unless="${check.blocked()}" th:with="summary=${check.summary()}">
+            <dl class="totals">
+                <div>
+                    <dt th:text="#{selected.dates.label}">Billing dates</dt>
+                    <dd th:text="|${fmt.date(check.startDate())} #{selected.dates.to} ${fmt.date(check.endDate())}|">15-Jul-2026 to 30-Jul-2026</dd>
+                </div>
+                <div>
+                    <dt th:text="#{selected.uploadedAt.label}">Uploaded</dt>
+                    <dd th:text="${fmt.dateTime(uploadedAt)}">31-Jul-2026 10:00 IST</dd>
+                </div>
+                <div>
+                    <dt th:text="#{selected.bills.label}">Bills</dt>
+                    <dd th:text="#{selected.bills.counts(${summary.bills().size()}, ${summary.validBillCount()}, ${summary.invalidBillCount()})}">3 bills: 3 valid, 0 Invalid</dd>
+                </div>
+                <div>
+                    <dt th:text="#{selected.lineItems.label}">Line items</dt>
+                    <dd th:text="${summary.lineItemCount()}">4</dd>
+                </div>
+                <div>
+                    <dt th:text="#{selected.grandTotal.label}">Grand total (valid bills)</dt>
+                    <dd class="grand" th:text="${fmt.inr(summary.grandTotal())}">₹33,900.00</dd>
+                </div>
+                <div>
+                    <dt th:text="#{selected.invalidTotal.label}">Total of Invalid bills</dt>
+                    <dd th:text="${fmt.inr(summary.invalidTotal())}">₹0.00</dd>
+                </div>
+            </dl>
+
+            <section th:unless="${summary.result().issues().isEmpty()}">
+                <h2 th:text="#{selected.issues.heading}">Errors and warnings</h2>
+                <table class="issues">
+                    <thead>
+                    <tr>
+                        <th th:text="#{selected.issues.column.where}">Where</th>
+                        <th th:text="#{selected.issues.column.bill}">Bill</th>
+                        <th th:text="#{selected.issues.column.type}">Type</th>
+                        <th th:text="#{selected.issues.column.problem}">What is wrong</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="issue : ${summary.result().issuesInSheetOrder()}">
+                        <td th:text="${issue.location()}">Cell D7</td>
+                        <td class="reference" th:with="reference=${issue.billingReference()}">
+                            <span th:if="${reference == null}">—</span>
+                            <a th:if="${reference != null and shown.includes(reference)}"
+                               th:href="|#bill-${reference}|" th:text="${reference}">20260730-0001</a>
+                            <!--/* The bill is hidden by a filter, so the link also clears the filters. */-->
+                            <a th:if="${reference != null and !shown.includes(reference)}"
+                               th:href="@{/billing/sheets/selected} + |#bill-${reference}|" th:text="${reference}">20260730-0002</a>
+                        </td>
+                        <td th:text="${issue.rule().severity().name() == 'ERROR'} ? #{selected.issues.error} : #{selected.issues.warning}">Error</td>
+                        <td th:text="${issue.message()}">Message</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </section>
+
+            <h2 th:text="#{selected.billsTable.heading}">Bills</h2>
+            <form class="filters" th:action="@{/billing/sheets/selected}" method="get">
+                <div>
+                    <label for="sendBill" th:text="#{selected.column.sendBill}">Send Bill</label>
+                    <select id="sendBill" name="sendBill">
+                        <option value="" th:text="#{selected.filter.all}">All</option>
+                        <option value="yes" th:selected="${filter.sendBill() == 'yes'}" th:text="#{selected.filter.yes}">Yes</option>
+                        <option value="no" th:selected="${filter.sendBill() == 'no'}" th:text="#{selected.filter.no}">No</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="status" th:text="#{selected.column.status}">Status</label>
+                    <select id="status" name="status">
+                        <option value="" th:text="#{selected.filter.all}">All</option>
+                        <option value="valid" th:selected="${filter.status() == 'valid'}" th:text="#{selected.status.valid}">Valid</option>
+                        <option value="invalid" th:selected="${filter.status() == 'invalid'}" th:text="#{selected.status.invalid}">Invalid</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="client" th:text="#{selected.column.client}">Client Name</label>
+                    <input type="text" id="client" name="client" th:value="${filter.client()}">
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="button" th:text="#{selected.filter.apply}">Apply</button>
+                    <a th:if="${filter.active()}" th:href="@{/billing/sheets/selected}" th:text="#{selected.filter.clear}">Clear filters</a>
+                </div>
+            </form>
+
+            <p class="hint" th:if="${filter.active()}"
+               th:text="#{selected.filter.showing(${shown.bills().size()}, ${summary.bills().size()}, ${fmt.inr(shown.total())})}">Showing 1 of 3 bills</p>
+            <p th:if="${shown.bills().isEmpty()}" th:text="${filter.active()} ? #{selected.filter.none} : #{selected.billsTable.none}">No bills match these filters.</p>
+
+            <table class="bills" th:unless="${shown.bills().isEmpty()}">
+                <thead>
+                <tr>
+                    <th th:text="#{selected.column.reference}">Billing Reference</th>
+                    <th th:text="#{selected.column.client}">Client Name</th>
+                    <th th:text="#{selected.column.phone}">Client Phone</th>
+                    <th th:text="#{selected.column.sendBill}">Send Bill</th>
+                    <th th:text="#{selected.column.status}">Status</th>
+                    <th class="amount" th:text="#{selected.column.lines}">Lines</th>
+                    <th class="amount" th:text="#{selected.column.total}">Bill total</th>
+                </tr>
+                </thead>
+                <!--/* One tbody per bill keeps a bill's row and its line items together. */-->
+                <tbody th:each="bill : ${shown.bills()}" th:id="|bill-${bill.billingReference()}|"
+                       th:classappend="${bill.invalid()} ? 'invalid' : (${bill.sendBill().equalsIgnoreCase('no')} ? 'not-sent' : '')">
+                <tr>
+                    <td class="reference">
+                        <!--/* Shown as + or − by app.css, which also reveals the line items row below.
+                               The label is for screen readers and the hover tip. */-->
+                        <details class="toggle">
+                            <summary th:attr="aria-label=#{selected.lines.show},title=#{selected.lines.show}"></summary>
+                        </details>
+                        <span th:text="${bill.billingReference()}">20260730-0001</span>
+                    </td>
+                    <td th:text="${bill.clientName()}">Client</td>
+                    <td th:text="${bill.clientPhone()}">9800000000</td>
+                    <td th:text="${bill.sendBill().isEmpty()} ? '—' : ${bill.sendBill()}">Yes</td>
+                    <td>
+                        <strong th:text="${bill.invalid()} ? #{selected.status.invalid} : #{selected.status.valid}">Valid</strong>
+                        <span class="note" th:if="${bill.invalid() or bill.sendBill().equalsIgnoreCase('no')}"
+                              th:text="#{selected.status.notSent}">will not be sent</span>
+                    </td>
+                    <td class="amount" th:text="${bill.lines().size()}">2</td>
+                    <td class="amount" th:text="${fmt.inr(bill.total())}">₹19,500.00</td>
+                </tr>
+                <tr class="lines-row">
+                    <td colspan="7">
+                            <table class="lines">
+                                <thead>
+                                <tr>
+                                    <th th:text="#{selected.column.row}">Row</th>
+                                    <th th:text="#{selected.column.helper}">Helper Name</th>
+                                    <th th:text="#{selected.column.shift}">Shift</th>
+                                    <th class="amount" th:text="#{selected.column.day}">Day</th>
+                                    <th class="amount" th:text="#{selected.column.rate}">Rate</th>
+                                    <th class="amount" th:text="#{selected.column.lineTotal}">Line total</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:each="line : ${bill.lines()}">
+                                    <td th:text="${line.excelRow()}">7</td>
+                                    <td th:text="${line.helperName()}">Helper</td>
+                                    <td th:text="${line.shift()}">Day</td>
+                                    <td class="amount" th:text="${fmt.number(line.days())}">15</td>
+                                    <td class="amount" th:text="${fmt.inr(line.rate())}">₹700.00</td>
+                                    <td class="amount" th:text="${fmt.inr(line.lineTotal())}">₹10,500.00</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </th:block>
+
+        <p class="actions">
+            <a th:href="@{/billing/sheets}" th:text="#{selected.blocked.link.otherSheet}">Choose another sheet</a>
+            &nbsp;&nbsp;
+            <a class="button" th:href="@{/billing/upload}" th:text="#{selected.blocked.button.otherFile}">Upload a different file</a>
+        </p>
     </div>
 </main>
 </body>

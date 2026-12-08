@@ -2,16 +2,19 @@ package in.chintamani.controller;
 
 import in.chintamani.TestMessages;
 import in.chintamani.dto.BillingSheetCheck;
-import in.chintamani.dto.CellValue;
 import in.chintamani.dto.RawBillingSheet;
-import in.chintamani.dto.RawRow;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationResult;
 import in.chintamani.dto.ValidationRule;
+import in.chintamani.service.BillingGroupService;
+import in.chintamani.service.BillingSheetReader;
 import in.chintamani.service.BillingSheetService;
 import in.chintamani.service.BillingUploadService;
 import in.chintamani.service.InvalidBillingWorkbookException;
+import in.chintamani.validator.BillingBillValidator;
+import in.chintamani.validator.BillingLineValidator;
+import in.chintamani.validator.BillingSheetStructureValidator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -19,11 +22,18 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import java.time.LocalDate;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,6 +49,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(BillingUploadController.class)
 class BillingUploadControllerTest {
 
+    private static final String SHEET = "Jul 15-30";
+    private static final String VALID_FILE = "Bill_Q3_2026-27.xlsx";
+    private static final String INVALID_FILE = "Bill_Q2_2026-27.xlsx";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -48,8 +62,8 @@ class BillingUploadControllerTest {
     @MockitoBean
     private BillingSheetService billingSheetService;
 
-    private final UploadedBillingWorkbook workbook =
-            new UploadedBillingWorkbook("Bill.xlsx", new byte[]{1}, List.of("Jul 15-30", "Aug 01-15"));
+    private final UploadedBillingWorkbook workbook = new UploadedBillingWorkbook("Bill.xlsx", new byte[]{1},
+            List.of(SHEET, "Aug 01-15"), Instant.parse("2026-07-31T04:30:00Z"));
 
     private MockMultipartFile excelFile() {
         return new MockMultipartFile("file", "Bill.xlsx", "application/octet-stream", new byte[]{1});
@@ -59,6 +73,36 @@ class BillingUploadControllerTest {
         MockHttpSession session = new MockHttpSession();
         session.setAttribute(BillingUploadController.SESSION_WORKBOOK, workbook);
         return session;
+    }
+
+    private MockHttpSession sessionWithSelectedSheet() {
+        MockHttpSession session = sessionWithWorkbook();
+        session.setAttribute(BillingUploadController.SESSION_SELECTED_SHEET, SHEET);
+        return session;
+    }
+
+    /** The real result for the "Jul 15-30" sheet of a test workbook. */
+    private static BillingSheetCheck checkOf(String file) {
+        BillingSheetService service = new BillingSheetService(new BillingSheetReader(),
+                new BillingSheetStructureValidator(TestMessages.source()),
+                new BillingGroupService(new BillingLineValidator(TestMessages.source()),
+                        new BillingBillValidator(TestMessages.source())));
+        try {
+            byte[] content = Files.readAllBytes(Path.of("src/test/resources", file));
+            return service.check(new UploadedBillingWorkbook(file, content, List.of(SHEET), Instant.EPOCH), SHEET);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Opens the summary of a test workbook with the given filter parameters, as name and value pairs. */
+    private ResultActions summaryOf(String file, String... params) throws Exception {
+        given(billingSheetService.check(workbook, SHEET)).willReturn(checkOf(file));
+        MockHttpServletRequestBuilder page = get("/billing/sheets/selected").session(sessionWithSelectedSheet());
+        for (int i = 0; i < params.length; i += 2) {
+            page.param(params[i], params[i + 1]);
+        }
+        return mockMvc.perform(page).andExpect(status().isOk());
     }
 
     @Test
@@ -98,7 +142,7 @@ class BillingUploadControllerTest {
                 .andExpect(view().name("billing-sheet-select"))
                 .andExpect(content().string(containsString("Billing Period")))
                 .andExpect(content().string(containsString("-- Select a billing period --")))
-                .andExpect(content().string(containsString("Jul 15-30")))
+                .andExpect(content().string(containsString(SHEET)))
                 .andExpect(content().string(containsString("Aug 01-15")))
                 .andExpect(content().string(containsString("Bill.xlsx")));
     }
@@ -129,63 +173,73 @@ class BillingUploadControllerTest {
     }
 
     @Test
-    void choosingValidSheetRedirectsToConfirmation() throws Exception {
-        MockHttpSession session = sessionWithWorkbook();
-
-        mockMvc.perform(post("/billing/sheets").param("sheet", "Jul 15-30").session(session))
+    void choosingValidSheetRedirectsToSummary() throws Exception {
+        mockMvc.perform(post("/billing/sheets").param("sheet", SHEET).session(sessionWithWorkbook()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/billing/sheets/selected"))
-                .andExpect(request().sessionAttribute(BillingUploadController.SESSION_SELECTED_SHEET, "Jul 15-30"));
-
-        given(billingSheetService.check(workbook, "Jul 15-30")).willReturn(checkWith(new ValidationResult(List.of())));
-
-        mockMvc.perform(get("/billing/sheets/selected").session(session))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Jul 15-30")))
-                .andExpect(content().string(containsString("Bill.xlsx")));
+                .andExpect(request().sessionAttribute(BillingUploadController.SESSION_SELECTED_SHEET, SHEET));
     }
 
     @Test
     void postingSheetWithoutUploadRedirectsToUploadPage() throws Exception {
-        mockMvc.perform(post("/billing/sheets").param("sheet", "Jul 15-30"))
+        mockMvc.perform(post("/billing/sheets").param("sheet", SHEET))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/billing/upload"));
     }
 
-    private BillingSheetCheck checkWith(ValidationResult result) {
-        RawRow row = new RawRow(7, List.of(CellValue.number(java.math.BigDecimal.ONE)));
-        RawBillingSheet sheet = new RawBillingSheet("Jul 15-30", false,
-                CellValue.text("Billing Start Date"), CellValue.date(LocalDate.of(2026, 7, 15)),
-                CellValue.text("Billing End Date"), CellValue.date(LocalDate.of(2026, 7, 30)),
-                List.of(), List.of(row, row, row));
-        return new BillingSheetCheck(sheet, result);
-    }
-
-    private MockHttpSession sessionWithSelectedSheet() {
-        MockHttpSession session = sessionWithWorkbook();
-        session.setAttribute(BillingUploadController.SESSION_SELECTED_SHEET, "Jul 15-30");
-        return session;
+    @Test
+    void summaryShowsHeaderBillsAndLineItems() throws Exception {
+        summaryOf(VALID_FILE)
+                .andExpect(content().string(containsString("Bill.xlsx")))
+                .andExpect(content().string(containsString("15-Jul-2026 to 30-Jul-2026")))
+                .andExpect(content().string(containsString("31-Jul-2026 10:00 IST")))
+                .andExpect(content().string(containsString("3 bills: 3 valid, 0 invalid")))
+                .andExpect(content().string(containsString("₹33,900.00")))
+                .andExpect(content().string(containsString("id=\"bill-20260730-0001\"")))
+                .andExpect(content().string(containsString("₹19,500.00")))
+                .andExpect(content().string(containsString("9812345678")))
+                .andExpect(content().string(containsString("<details class=\"toggle\">")))
+                .andExpect(content().string(containsString("₹10,500.00")))
+                .andExpect(content().string(containsString("href=\"#bill-20260730-0001\"")))
+                .andExpect(content().string(containsString("will not be sent")))
+                .andExpect(content().string(not(containsString("Showing"))));
     }
 
     @Test
-    void validStructureShowsPeriodAndLineItemCount() throws Exception {
-        given(billingSheetService.check(workbook, "Jul 15-30")).willReturn(checkWith(new ValidationResult(List.of())));
+    void invalidBillsAreHighlightedAndTotalledSeparately() throws Exception {
+        summaryOf(INVALID_FILE)
+                .andExpect(content().string(containsString("3 bills: 0 valid, 3 invalid")))
+                .andExpect(content().string(containsString("class=\"invalid\"")))
+                .andExpect(content().string(containsString("Total of Invalid bills")))
+                .andExpect(content().string(containsString("Client Phone must be exactly 10 digits")));
+    }
 
-        mockMvc.perform(get("/billing/sheets/selected").session(sessionWithSelectedSheet()))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("The sheet layout is correct.")))
-                .andExpect(content().string(containsString("15-Jul-2026")))
-                .andExpect(content().string(containsString("30-Jul-2026")))
-                .andExpect(content().string(containsString("Line items found")))
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("cannot be processed"))));
+    @Test
+    void sendBillFilterListsOnlyMatchingBillsButKeepsSheetTotals() throws Exception {
+        summaryOf(VALID_FILE, "sendBill", "no")
+                .andExpect(content().string(containsString("Showing 1 of 3 bills, total ₹8,400.00")))
+                .andExpect(content().string(containsString("id=\"bill-20260730-0003\"")))
+                .andExpect(content().string(not(containsString("id=\"bill-20260730-0001\""))))
+                .andExpect(content().string(containsString("₹33,900.00")))
+                // The warning of the hidden first bill stays listed, with a link that clears the filter.
+                .andExpect(content().string(containsString("href=\"/billing/sheets/selected#bill-20260730-0001\"")));
+    }
+
+    @Test
+    void statusAndClientFiltersCombine() throws Exception {
+        summaryOf(VALID_FILE, "status", "valid", "client", "  john ")
+                .andExpect(content().string(containsString("Showing 1 of 3 bills, total ₹19,500.00")));
+
+        summaryOf(VALID_FILE, "status", "invalid")
+                .andExpect(content().string(containsString("No bills match these filters.")));
     }
 
     @Test
     void blockingErrorsAreListedAndNoBillDataIsShown() throws Exception {
         ValidationIssue issue = ValidationIssue.of(TestMessages.source(), ValidationRule.S_03, null, 1, "A", null,
                 "A1", "Billing Start Date", "Start Date");
-        given(billingSheetService.check(workbook, "Jul 15-30"))
-                .willReturn(checkWith(new ValidationResult(List.of(issue))));
+        given(billingSheetService.check(workbook, SHEET)).willReturn(new BillingSheetCheck(
+                RawBillingSheet.empty(SHEET), new ValidationResult(List.of(issue)), null));
 
         mockMvc.perform(get("/billing/sheets/selected").session(sessionWithSelectedSheet()))
                 .andExpect(status().isOk())
@@ -193,8 +247,8 @@ class BillingUploadControllerTest {
                 .andExpect(content().string(containsString("Cell A1")))
                 .andExpect(content().string(containsString("must say")))
                 .andExpect(content().string(containsString("Choose another sheet")))
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("The sheet layout is correct."))))
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Line items found"))));
+                .andExpect(content().string(not(containsString("Grand total"))))
+                .andExpect(content().string(not(containsString("Billing Reference"))));
     }
 
     @Test

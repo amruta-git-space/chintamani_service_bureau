@@ -5,6 +5,8 @@ import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationRule;
+import in.chintamani.validator.BillingBillValidator;
+import in.chintamani.validator.BillingLineValidator;
 import in.chintamani.validator.BillingSheetStructureValidator;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
@@ -17,6 +19,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -25,7 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BillingSheetServiceTest {
 
     private final BillingSheetService service =
-            new BillingSheetService(new BillingSheetReader(), new BillingSheetStructureValidator(TestMessages.source()));
+            new BillingSheetService(new BillingSheetReader(), new BillingSheetStructureValidator(TestMessages.source()),
+                    new BillingGroupService(new BillingLineValidator(TestMessages.source()),
+                            new BillingBillValidator(TestMessages.source())));
 
     private static final String SHEET = "Jul 15-30";
 
@@ -77,7 +82,7 @@ class BillingSheetServiceTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         workbook.write(out);
         workbook.close();
-        return service.check(new UploadedBillingWorkbook("Bill.xlsx", out.toByteArray(), List.of(sheetName)), sheetName);
+        return service.check(new UploadedBillingWorkbook("Bill.xlsx", out.toByteArray(), List.of(sheetName), Instant.EPOCH), sheetName);
     }
 
     private List<ValidationRule> rules(BillingSheetCheck check) {
@@ -93,7 +98,7 @@ class BillingSheetServiceTest {
         assertThat(check.blocked()).isFalse();
         assertThat(check.startDate()).isEqualTo(LocalDate.of(2026, 7, 15));
         assertThat(check.endDate()).isEqualTo(LocalDate.of(2026, 7, 30));
-        assertThat(check.lineItemCount()).isEqualTo(2);
+        assertThat(check.summary().lineItemCount()).isEqualTo(2);
     }
 
     @Test
@@ -167,13 +172,13 @@ class BillingSheetServiceTest {
     void sampleWorkbookJulySheetHasCorrectStructure() throws IOException {
         Path sample = Path.of("src/test/resources/Bill_Q2_2026-27.xlsx");
         UploadedBillingWorkbook uploaded = new UploadedBillingWorkbook(
-                "Bill_Q2_2026-27.xlsx", Files.readAllBytes(sample), List.of(SHEET));
+                "Bill_Q2_2026-27.xlsx", Files.readAllBytes(sample), List.of(SHEET), Instant.EPOCH);
 
         BillingSheetCheck check = service.check(uploaded, SHEET);
 
         assertThat(check.result().issues()).isEmpty();
         assertThat(check.startDate()).isEqualTo(LocalDate.of(2026, 7, 15));
         assertThat(check.endDate()).isEqualTo(LocalDate.of(2026, 7, 30));
-        assertThat(check.lineItemCount()).isEqualTo(4);
+        assertThat(check.summary().lineItemCount()).isEqualTo(4);
     }
 }

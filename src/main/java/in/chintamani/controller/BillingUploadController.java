@@ -1,9 +1,12 @@
 package in.chintamani.controller;
 
+import in.chintamani.dto.BillFilter;
+import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import in.chintamani.service.BillingSheetService;
 import in.chintamani.service.BillingUploadService;
 import in.chintamani.service.InvalidBillingWorkbookException;
+import in.chintamani.web.DisplayFormats;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -89,7 +92,10 @@ public class BillingUploadController {
     }
 
     @GetMapping("/sheets/selected")
-    public String showSelectedSheet(HttpSession session, Model model, RedirectAttributes redirectAttributes) {
+    public String showSelectedSheet(@RequestParam(name = "sendBill", required = false) String sendBill,
+                                    @RequestParam(name = "status", required = false) String status,
+                                    @RequestParam(name = "client", required = false) String client,
+                                    HttpSession session, Model model, RedirectAttributes redirectAttributes) {
         UploadedBillingWorkbook workbook = (UploadedBillingWorkbook) session.getAttribute(SESSION_WORKBOOK);
         String sheet = (String) session.getAttribute(SESSION_SELECTED_SHEET);
         if (workbook == null) {
@@ -100,7 +106,15 @@ public class BillingUploadController {
         }
         model.addAttribute("fileName", workbook.fileName());
         model.addAttribute("sheetName", sheet);
-        model.addAttribute("check", billingSheetService.check(workbook, sheet));
+        BillingSheetCheck check = billingSheetService.check(workbook, sheet);
+        model.addAttribute("check", check);
+        model.addAttribute("uploadedAt", workbook.uploadedAt());
+        model.addAttribute("fmt", new DisplayFormats());
+        if (!check.blocked()) {
+            BillFilter filter = new BillFilter(sendBill, status, client);
+            model.addAttribute("filter", filter);
+            model.addAttribute("shown", filter.apply(check.summary().bills()));
+        }
         return "billing-sheet-selected";
     }
 

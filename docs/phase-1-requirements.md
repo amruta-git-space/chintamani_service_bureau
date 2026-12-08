@@ -192,6 +192,11 @@ The summary page shows:
 - **Errors panel:** all validation errors and warnings, linked to the affected bill where possible. INVALID bills are visually highlighted.
 - **Formatting:** amounts in INR with Indian digit grouping (e.g. ₹1,00,000.00) and dates as `dd-MMM-yyyy`.
 - Bills with `Send Bill = No` are listed but visually marked as *will not be sent*.
+- **Filters** for the bills table, which can be combined and are applied on the server:
+    - `Send Bill`: All / Yes / No;
+    - Status: All / Valid / Invalid;
+    - Client Name: any part of the name, ignoring case.
+- While a filter is applied, the page shows the number and total of the bills listed. The header figures and the errors panel always cover the whole sheet.
 
 ## 7. Validation Rules Catalogue
 

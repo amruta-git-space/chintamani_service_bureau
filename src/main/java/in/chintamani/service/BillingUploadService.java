@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -43,7 +44,7 @@ public class BillingUploadService {
         }
 
         byte[] content = readBytes(file);
-        return new UploadedBillingWorkbook(fileName, content, readVisibleSheetNames(content));
+        return new UploadedBillingWorkbook(fileName, content, readVisibleSheetNames(content), Instant.now());
     }
 
     private void validateExtension(String fileName) {

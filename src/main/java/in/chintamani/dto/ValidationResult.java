@@ -1,6 +1,7 @@
 package in.chintamani.dto;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 public record ValidationResult(List<ValidationIssue> issues) {
@@ -26,6 +27,13 @@ public record ValidationResult(List<ValidationIssue> issues) {
     public boolean invalidatesBill(String billingReference) {
         return issues.stream().anyMatch(issue ->
                 issue.rule().invalidatesBill() && billingReference.equals(issue.billingReference()));
+    }
+
+    /** Findings ordered by Excel row, for showing to the operator. */
+    public List<ValidationIssue> issuesInSheetOrder() {
+        return issues.stream()
+                .sorted(Comparator.comparing(ValidationIssue::row, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .toList();
     }
 
     public ValidationResult plus(ValidationResult other) {
