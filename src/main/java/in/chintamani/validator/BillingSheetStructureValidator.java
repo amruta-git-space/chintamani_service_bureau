@@ -1,4 +1,4 @@
-package in.chintamani.service;
+package in.chintamani.validator;
 
 import in.chintamani.dto.BillingColumn;
 import in.chintamani.dto.CellValue;
@@ -7,7 +7,7 @@ import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationResult;
 import in.chintamani.dto.ValidationRule;
 import org.springframework.context.MessageSource;
-import org.springframework.stereotype.Service;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -20,7 +20,7 @@ import java.util.Optional;
  * Applies the sheet-level rules S-02 to S-07 (requirements 7.1) to a sheet already read into plain
  * records. All findings are collected together, except where a rule depends on another having passed.
  */
-@Service
+@Component
 public class BillingSheetStructureValidator {
 
     private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH);

@@ -5,6 +5,7 @@ import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.UploadedBillingWorkbook;
 import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationRule;
+import in.chintamani.validator.BillingSheetStructureValidator;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -142,7 +143,7 @@ class BillingSheetServiceTest {
         BillingSheetCheck check = check(SHEET);
 
         assertThat(rules(check)).containsExactly(ValidationRule.S_06);
-        assertThat(check.result().issues().get(0).message()).isEqualTo("The column 'Helper Name' is missing.");
+        assertThat(check.result().issues().getFirst().message()).isEqualTo("The column 'Helper Name' is missing.");
     }
 
     @Test

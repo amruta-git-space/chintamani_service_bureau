@@ -1,4 +1,4 @@
-package in.chintamani.service;
+package in.chintamani.validator;
 
 import in.chintamani.dto.BillingColumn;
 import in.chintamani.dto.CellValue;
@@ -8,7 +8,7 @@ import in.chintamani.dto.ValidationIssue;
 import in.chintamani.dto.ValidationResult;
 import in.chintamani.dto.ValidationRule;
 import org.springframework.context.MessageSource;
-import org.springframework.stereotype.Service;
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
  * <p>The sheet must already have passed the structure rules: the headers and billing dates are
  * relied upon.
  */
-@Service
+@Component
 public class BillingLineValidator {
 
     private static final Pattern REFERENCE = Pattern.compile("\\d{8}-\\d{4}");

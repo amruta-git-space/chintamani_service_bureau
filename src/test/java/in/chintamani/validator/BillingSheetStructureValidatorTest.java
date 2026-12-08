@@ -1,4 +1,4 @@
-package in.chintamani.service;
+package in.chintamani.validator;
 
 import in.chintamani.TestMessages;
 import in.chintamani.dto.BillingColumn;
