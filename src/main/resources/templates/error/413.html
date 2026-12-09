@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!--/*
+    Spring Boot shows this page for HTTP 413. With CSRF protection on, the web server rejects an
+    oversized upload while the token is being checked, before the application's own handler
+    (UploadExceptionHandler) can run, so the message is repeated here.
+*/-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(#{upload.title})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header}"></header>
+<main>
+    <ol th:replace="~{fragments/layout :: steps(1)}"></ol>
+    <div class="card">
+        <h1 th:text="#{upload.heading}">Upload billing file</h1>
+        <div class="error" role="alert" th:text="#{upload.error.tooLarge}">This file is larger than 5 MB.</div>
+        <p class="actions" style="text-align: left">
+            <a class="button" th:href="@{/billing/upload}" th:text="#{period.link.otherFile}">Choose another file</a>
+        </p>
+    </div>
+</main>
+</body>
+</html>

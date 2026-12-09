@@ -44,9 +44,13 @@ public class BillingUploadController {
     }
 
     @GetMapping("/upload")
-    public String showUploadForm(HttpSession session) {
+    public String showUploadForm(@RequestParam(name = "expired", required = false) String expired,
+                                 HttpSession session, Model model) {
         session.removeAttribute(SESSION_WORKBOOK);
         session.removeAttribute(SESSION_SELECTED_SHEET);
+        if (expired != null) {
+            model.addAttribute("error", message("upload.error.expired"));
+        }
         return UPLOAD_VIEW;
     }
 

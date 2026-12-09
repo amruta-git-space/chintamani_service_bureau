@@ -1,6 +1,7 @@
 package in.chintamani.controller;
 
 import in.chintamani.TestMessages;
+import in.chintamani.config.SecurityConfig;
 import in.chintamani.dto.BillingSheetCheck;
 import in.chintamani.dto.RawBillingSheet;
 import in.chintamani.dto.UploadedBillingWorkbook;
@@ -18,6 +19,7 @@ import in.chintamani.validator.BillingSheetStructureValidator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -36,6 +38,9 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -47,6 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(BillingUploadController.class)
+@Import(SecurityConfig.class)
 class BillingUploadControllerTest {
 
     private static final String SHEET = "Jul 15-30";
@@ -117,7 +123,7 @@ class BillingUploadControllerTest {
     void successfulUploadRedirectsToSheetSelectionAndKeepsWorkbookInSession() throws Exception {
         given(billingUploadService.readWorkbook(any())).willReturn(workbook);
 
-        mockMvc.perform(multipart("/billing/upload").file(excelFile()))
+        mockMvc.perform(multipart("/billing/upload").file(excelFile()).with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/billing/sheets"))
                 .andExpect(request().sessionAttribute(BillingUploadController.SESSION_WORKBOOK, workbook));
@@ -128,7 +134,7 @@ class BillingUploadControllerTest {
         given(billingUploadService.readWorkbook(any()))
                 .willThrow(new InvalidBillingWorkbookException("Only Excel files (.xlsx or .xls) can be uploaded."));
 
-        mockMvc.perform(multipart("/billing/upload").file(excelFile()))
+        mockMvc.perform(multipart("/billing/upload").file(excelFile()).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(view().name("billing-upload"))
                 .andExpect(content().string(containsString("Only Excel files")))
@@ -157,7 +163,7 @@ class BillingUploadControllerTest {
 
     @Test
     void choosingNoSheetShowsMessage() throws Exception {
-        mockMvc.perform(post("/billing/sheets").session(sessionWithWorkbook()))
+        mockMvc.perform(post("/billing/sheets").with(csrf()).session(sessionWithWorkbook()))
                 .andExpect(status().isOk())
                 .andExpect(view().name("billing-sheet-select"))
                 .andExpect(content().string(containsString("Please select a billing period.")));
@@ -165,7 +171,7 @@ class BillingUploadControllerTest {
 
     @Test
     void choosingSheetNotInWorkbookIsRejected() throws Exception {
-        mockMvc.perform(post("/billing/sheets").param("sheet", "Other").session(sessionWithWorkbook()))
+        mockMvc.perform(post("/billing/sheets").with(csrf()).param("sheet", "Other").session(sessionWithWorkbook()))
                 .andExpect(status().isOk())
                 .andExpect(view().name("billing-sheet-select"))
                 .andExpect(content().string(containsString("Please select a billing period.")))
@@ -174,7 +180,7 @@ class BillingUploadControllerTest {
 
     @Test
     void choosingValidSheetRedirectsToSummary() throws Exception {
-        mockMvc.perform(post("/billing/sheets").param("sheet", SHEET).session(sessionWithWorkbook()))
+        mockMvc.perform(post("/billing/sheets").with(csrf()).param("sheet", SHEET).session(sessionWithWorkbook()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/billing/sheets/selected"))
                 .andExpect(request().sessionAttribute(BillingUploadController.SESSION_SELECTED_SHEET, SHEET));
@@ -182,7 +188,7 @@ class BillingUploadControllerTest {
 
     @Test
     void postingSheetWithoutUploadRedirectsToUploadPage() throws Exception {
-        mockMvc.perform(post("/billing/sheets").param("sheet", SHEET))
+        mockMvc.perform(post("/billing/sheets").with(csrf()).param("sheet", SHEET))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/billing/upload"));
     }
@@ -249,6 +255,35 @@ class BillingUploadControllerTest {
                 .andExpect(content().string(containsString("Choose another sheet")))
                 .andExpect(content().string(not(containsString("Grand total"))))
                 .andExpect(content().string(not(containsString("Billing Reference"))));
+    }
+
+    @Test
+    void bothFormsCarryACsrfToken() throws Exception {
+        mockMvc.perform(get("/billing/upload"))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+        mockMvc.perform(get("/billing/sheets").session(sessionWithWorkbook()))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+    }
+
+    @Test
+    void postsWithoutATokenAreRejectedAndChangeNothing() throws Exception {
+        MockHttpSession session = sessionWithWorkbook();
+
+        mockMvc.perform(post("/billing/sheets").param("sheet", SHEET).session(session))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/billing/upload?expired"))
+                .andExpect(request().sessionAttribute(BillingUploadController.SESSION_SELECTED_SHEET, (Object) null));
+
+        mockMvc.perform(multipart("/billing/upload").file(excelFile()))
+                .andExpect(redirectedUrl("/billing/upload?expired"));
+        verify(billingUploadService, never()).readWorkbook(any());
+    }
+
+    @Test
+    void uploadFormAfterARejectedTokenSaysTheUploadExpired() throws Exception {
+        mockMvc.perform(get("/billing/upload").param("expired", ""))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Your upload has expired.")));
     }
 
     @Test
