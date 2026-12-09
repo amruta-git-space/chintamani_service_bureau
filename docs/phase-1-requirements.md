@@ -2,10 +2,10 @@
 
 | --                  | --                                                                               |
 |---------------------|----------------------------------------------------------------------------------|
-| **Document status** | Draft v0.2 — review comments incorporated                                        |
-| **Date**            | 2026-10-10                                                                       |
+| **Document status** | Draft v0.3 — Part 1 built; rule notes and test data updated                      |
+| **Date**            | 2026-12-09                                                                       |
 | **Scope**           | Phase 1 (Part 1: Upload & Billing Summary, Part 2: Approval & WhatsApp Dispatch) |
-| **Reference input** | `sample-files/Bill_Q2_2026-27.xlsx`                                              |
+| **Reference input** | Excel workbooks in `sample-files/` and `src/test/resources/` (see 5.4)           |
 
 > Items marked **[CONFIRM]** are assumptions that must be confirmed before implementation.
 > Items marked **[TBD]** are deliberately deferred to Part 2 design.
@@ -122,8 +122,15 @@ These must be ignored, not treated as errors.
 
 ### 5.4 Sample data (Jul 15-30)
 
-> **Sample file update pending:** the current sample still has header `Description` in `F6` and
-> Sr. No values `1, 2, 4, 5`. It must be updated to `Helper Name` and `1–4` to match this specification.
+The table below is the specification example, not a file. The workbooks used as automated test data
+are kept in `src/test/resources`:
+
+- `Bill_Q3_2026-27.xlsx` is the **valid** workbook. On sheet `Jul 15-30` it gives the three bills below
+  (₹19,500, ₹6,000, ₹8,400; grand total ₹33,900) with two warnings only: L-03, because its Sr. No values
+  are `1, 2, 4, 5`, and B-01, because the first bill has two different client names. Its client names and
+  phone numbers are made up.
+- `Bill_Q2_2026-27.xlsx` is **deliberately left uncorrected** and used for negative tests. For example, on
+  sheet `Jul 15-30` every Client Phone is a masked value such as `98xx`, so all bills are INVALID (L-12).
 
 | Sr | Billing Ref   | Client       | Send | Helper Name      | Shift | Day | Rate | Total  |
 |----|---------------|--------------|------|------------------|-------|-----|------|--------|
@@ -141,7 +148,7 @@ Expected Billing Summary:
 | 20260730-0003   | Sudhir Patki | ₹8,400      | No        |
 | **Grand total** |              | **₹33,900** |           |
 
-This sample becomes an automated test fixture.
+The amounts above are checked by automated tests (on the valid workbook, which uses different client names).
 
 ## 6. Functional Requirements — Part 1
 
@@ -226,11 +233,20 @@ Severity:
 | L-05 | The date prefix of the Billing Reference equals the Billing End Date.                                                                          | WARNING                         |
 | L-06 | Send Bill is `Yes` or `No` (case-insensitive).                                                                                                 | ERROR                           |
 | L-07 | Shift is `Day`, `Night` or `24h` (case-insensitive).                                                                                           | ERROR                           |
-| L-08 | Day is a number > 0, at most 2 decimals, and ≤ the number of days in the billing period.                                                       | ERROR                           |
+| L-08 | Day is a number > 0, at most 2 decimals, and ≤ the number of days in the billing period, counting both the start and the end date.            | ERROR                           |
 | L-09 | Rate is a number > 0, at most 2 decimals.                                                                                                      | ERROR                           |
 | L-10 | Total Amount equals Day × Rate (to 2 decimal places).                                                                                          | ERROR                           |
 | L-11 | Cells contain no Excel error values (`#REF!`, `#VALUE!` …).                                                                                    | ERROR                           |
 | L-12 | Client Phone is exactly 10 digits, with no spaces, hyphens, `+91` or other characters.                                                         | ERROR                           |
+
+How the line item rules are applied:
+- **One finding per bad cell.** A blank cell is reported once (L-01) and an Excel error once (L-11). Checks that
+  need that cell's value (for example L-09 and L-10 for a blank Rate) are skipped, so one problem is not reported twice.
+- **L-02:** a duplicate Sr. No is reported only on the later row, and the message names the earlier row.
+- **L-03:** each Sr. No is compared with the previous one plus 1 (the first should be 1), so `1, 2, 4, 5` gives one
+  warning, on the row holding `4`. A row without a usable Sr. No still takes up one place in the sequence.
+- **L-08:** the limit applies to each line separately, not to the sum of a bill's lines.
+- **L-12:** the phone is checked exactly as written, so a leading or trailing space is an error.
 
 ### 7.3 Bill level (per Billing Reference)
 | ID   | Rule                                                                                          | Severity |
@@ -241,6 +257,18 @@ Severity:
 | B-04 | All line items of one bill are on consecutive rows.                                           | WARNING  |
 | B-05 | The bill total is > 0.                                                                        | ERROR    |
 | B-06 | The same client (name + phone) does not appear under two different Billing References.        | WARNING  |
+
+How the bill rules are applied:
+- Blank cells and Excel errors are left to the line item rules and are not compared again. B-01 and B-02 compare the
+  text after trimming spaces, with case significant. B-03 ignores case (`Yes` equals `yes`).
+- Every bill rule finding points at a row and column: the first row that differs (B-01 to B-03), the first row that
+  breaks the sequence (B-04), or the bill's first row (B-05, B-06).
+- **B-05** is skipped when a line's Day or Rate is missing or not above 0, because that line already makes the bill
+  INVALID. With valid Day and Rate it can only fail when the total rounds to 0.00.
+- **B-06** compares name and phone ignoring case. The warning is shown once, on the bill with the higher Billing
+  Reference, and names the other bill.
+- **Totals:** a bill's total is the sum of the line totals that could be calculated. The grand total covers the valid
+  bills, including those with `Send Bill = No`; the total of INVALID bills is shown separately.
 
 ## 8. Functional Requirements — Part 2
 
@@ -289,7 +317,7 @@ Each bill's dispatch is tracked in PostgreSQL with:
 |------------------|---------------------------------------------------------------------------------------------------------------------------------|-------------------------------------|
 | `PENDING`        | Valid, `Send Bill = Yes`, not yet sent.                                                                                         | Yes                                 |
 | `SENT`           | Accepted by the WhatsApp provider.                                                                                              | No, never                           |
-| `FAILED`         | Send rejected because of bill data, e.g. invalid phone number **[CONFIRM]** (Q-25).                                             | Yes, after a corrected re-upload    |
+| `FAILED`         | Send rejected because of bill data, e.g. invalid phone number (Q-25).                                             | Yes, after a corrected re-upload    |
 | `ERRORED`        | Send failed for a non-data reason, e.g. network or provider outage. Requires **manual send**; the reason is recorded and shown. | No, never                           |
 | `INVALID`        | Failed validation (FR-4).                                                                                                       | Yes, once corrected and re-uploaded |
 | `NOT_TO_BE_SENT` | `Send Bill = No`.                                                                                                               | No                                  |
@@ -334,8 +362,8 @@ NOT_TO_BE_SENT                      (Send Bill = No)
 
 | Area            | Requirement                                                                                                                                                                                                                                                              |
 |-----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Technology      | Java 21, Spring Boot 4, Spring MVC, Thymeleaf, Spring Data JPA, PostgreSQL, Apache POI, Maven. Single deployable; no SPA, no microservices.                                                                                                                              |
-| Security        | No credentials in source control (DB and WhatsApp secrets come from environment / external config). Upload size limited. Uploaded content treated as untrusted. Formulas are not evaluated by the application, which reads only cached values. CSRF protection on forms. |
+| Technology      | Java 21, Spring Boot 4, Spring MVC, Thymeleaf, Spring Data JPA, PostgreSQL, Apache POI, Maven. Spring Security is used only for CSRF protection. Single deployable; no SPA, no microservices.                                                                                                                              |
+| Security        | No credentials in source control (DB and WhatsApp secrets come from environment / external config). Upload size limited. Uploaded content treated as untrusted. Formulas are not evaluated by the application, which reads only cached values. CSRF protection on forms: every POST must carry the token that is built into each form. A rejected token returns the operator to the upload page with the "upload expired" message. There is still no login (Q-01). |
 | Privacy         | Client phone numbers are personal data. They are not logged in full; logs mask them (e.g. `98******21`).                                                                                                                                                                 |
 | Reliability     | One bill's dispatch failure never affects another. Protection against double dispatch: a bill already SENT is never re-sent, including when the operator double-clicks, resubmits or re-uploads.                                                                         |
 | Usability       | Errors are written in plain language and point to the Excel row and column so the operator can fix the file quickly. Approve requires explicit confirmation.                                                                                                             |
